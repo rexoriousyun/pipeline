@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 SPECS_DIR = ROOT / "specs"
+SPECS_DIR.mkdir(parents=True, exist_ok=True)
 
 STEPS = ["spec", "develop", "test_create", "test_run", "done"]
 

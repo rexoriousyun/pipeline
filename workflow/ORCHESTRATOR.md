@@ -37,6 +37,11 @@ Human gives plain-language description. Write `specs/[feature-name].md` using `s
 **Before presenting the spec, self-review:**
 - Every item in "Success criteria" must be automatable by a test. If it can only be
   verified by inspection, move it to "Developer checklist."
+- Every concrete example and edge case must be consistent with the success criteria.
+  Check numeric constraints especially (lengths, counts, bounds): an example whose
+  result violates a stated criterion is a contradiction the developer cannot
+  implement. If criteria and examples disagree, fix whichever side is wrong so they
+  agree — do not ship a self-contradictory spec.
 - The "Outputs" table must not conflate internal return values with external API
   responses. Label them distinctly.
 - The "How to verify" section must contain steps the human can run in their real
@@ -73,8 +78,8 @@ If the developer escalates a blocker:
 
 Give the test creator:
 - The spec file
-- The component `.md` files: `core/CORE.md`, `gateway/GATEWAY.md`, `clients/CLIENTS.md`,
-  `desktop/DESKTOP.md`, `tests/TESTING.md`, `tests/conftest.py`
+- Your project's auto-discovered component docs (any top-level `DIR/DIR.md`)
+- `TESTING.md` and `conftest.py` from the test path
 - Existing tests (as style reference)
 
 **Do not give the test creator any implementation files changed by the developer.**
@@ -99,7 +104,7 @@ Tell the tester: *"You are the tester. Read `workflow/TESTER.md`. Run the test s
 | All pass, full spec coverage | Present to human, recommend merge |
 | Test failures | Send report to developer, re-invoke step 2 |
 | Tests pass but spec gaps | Send gap list to test creator, re-invoke step 3 |
-| Unresolvable failure (3+ cycles) | Escalate to human with full history |
+| Unresolvable failure (max cycles reached) | Escalate to human with full history |
 | Blocked (infra, env, dependency) | Escalate to human immediately |
 
 ---
@@ -108,7 +113,7 @@ Tell the tester: *"You are the tester. Read `workflow/TESTER.md`. Run the test s
 
 Escalate when:
 - Developer reports an unresolvable constraint
-- The pipeline has cycled 3+ times without progress
+- The pipeline has reached `WORKFLOW_MAX_DEV_CYCLES` (default 5) without progress
 - The spec turns out to be contradictory or technically impossible
 - Something outside the scope of the pipeline needs a decision
 
@@ -119,6 +124,28 @@ When escalating, provide:
 - What decision is needed from the human
 
 Do not escalate for things you can resolve. Do not hide blockers to seem productive.
+
+---
+
+## Common rationalizations — reject these
+
+| What you tell yourself | Why it's wrong |
+|---|---|
+| "The spec is a bit vague but the developer will figure it out" | A vague spec is the most expensive failure — the developer and test creator diverge and you cycle for nothing. Make criteria testable before you lock it. |
+| "This example slightly contradicts the criteria but it's obvious what's meant" | An impossible spec forces the developer to file a blocker every run. Fix the contradiction before approval, not after. |
+| "The human said 'sounds good' — that's approval" | "Sounds good" / silence is not a yes. Require explicit approval of the success criteria AND the how-to-verify steps. |
+| "Tests pass, so I'll merge without reading the report" | Passing tests mean the tests that exist passed. Confirm every success criterion has coverage before recommending merge. |
+| "The developer is blocked but I can just tweak the spec to unblock it" | Behavior changes need human re-approval. Only minor clarifications are yours to make. |
+
+---
+
+## Verification before you advance a phase
+
+- Spec locked? Human gave an explicit yes to success criteria and how-to-verify.
+- Each success criterion is automatable by a test (else moved to Developer checklist).
+- Spec examples agree with criteria and with the original request (no contradictions).
+- Developer handoff carries no test files; test-creator handoff carries no new impl.
+- Merge only after the real test suite passes — never on an LLM report alone.
 
 ---
 

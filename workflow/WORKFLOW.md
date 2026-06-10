@@ -47,8 +47,8 @@ This means a failed or stuck pipeline never pollutes the base branch.
   Orchestrator surfaces the blocker to human. Human resolves, then pipeline retries.
 - **Tests failing:** orchestrator sends tester report back to developer. Developer
   fixes implementation only — test creator's tests are never changed.
-- **Max cycles:** after 3 developer cycles with no passing tests, pipeline hard-escalates
-  to human. Use `--resume` after manual resolution.
+- **Max cycles:** after `WORKFLOW_MAX_DEV_CYCLES` developer cycles (default 5) with no
+  passing tests, pipeline hard-escalates to human. Use `--resume` after manual resolution.
 - **Spec changes mid-pipeline:** update `specs/{slug}.md`, re-approve with human,
   pipeline restarts from the develop step.
 
@@ -60,12 +60,20 @@ This means a failed or stuck pipeline never pollutes the base branch.
 |---|---|---|
 | Spec writer | Feature description + architecture `.md` files | Implementation files |
 | Developer | Spec + full codebase | `tests/` (instruction-based) |
-| Test creator | Spec + architecture `.md` files + conftest + list of files changed by developer | New implementation files (instruction + explicit exclusion list from `git diff`) |
-| Tester | Full codebase | Nothing (read-only by instruction) |
+| Test creator | Spec + auto-discovered component `.md` files + conftest + list of files changed by developer | New implementation files (**structural** — runs in a git worktree at the pre-developer base commit, where the new code does not exist on disk; `Bash` withheld) |
+| Tester | Full codebase | Write access (`allowed_tools=Read` — read-only, cannot Edit/Write/Bash) |
 
-**Note:** isolation for developer and test creator is instruction-based, not a hard file lock.
-The exclusion list given to the test creator is generated from `git diff` immediately before
-the test creator is invoked, listing the exact files the developer touched.
+**Test creator (structural isolation):** the orchestrator checks out a detached git
+worktree at `merge-base(base, HEAD)` — the feature branch point, before any developer
+commit — and runs the test creator there with `Bash` withheld. The developer's new
+implementation files are physically absent, so the agent cannot read code that doesn't
+exist. Generated test files are lifted back into the main tree; non-test edits are
+dropped. If git worktrees are unavailable, the orchestrator falls back to an in-place
+run and prints a warning — isolation is then instruction-based only.
+
+**Developer:** isolation from `tests/` is still instruction-based (the developer needs
+`Bash` and full-tree write access to implement). The `git diff` exclusion list given to
+the test creator lists the exact files the developer touched, as defense in depth.
 
 ---
 
@@ -110,7 +118,7 @@ Human: "I want X"
 ## Step 0 — Human provides intent
 
 Human says what they want in plain language. No spec, no format required.
-Example: *"I want SUA to remember that I prefer short answers and apply it in future sessions."*
+Example: *"I want the app to validate email addresses before saving them to the database."*
 
 If the request is about something broken or not working, the orchestrator diagnoses
 the root cause first — confirms services are running, env vars are set, failure is
@@ -161,9 +169,9 @@ See `workflow/DEVELOPER.md` for full instructions.
 
 Orchestrator invokes the test creator with:
 - The approved spec
-- The component `.md` files (`core/CORE.md`, `gateway/GATEWAY.md`, etc.) — these describe
+- The auto-discovered component `.md` files (any top-level `DIR/DIR.md`) — these describe
   existing interfaces and contracts, which is enough to write concrete tests
-- `tests/TESTING.md` and `tests/conftest.py` — how to write tests for this codebase
+- `TESTING.md` and `conftest.py` from the test path — how to write tests for this codebase
 - Existing tests — as style reference only
 
 **The test creator does not see the new implementation files.**
@@ -219,3 +227,45 @@ Spec file stays in `specs/` permanently as the record of what was built and why.
 - Whether to retry or abort
 
 No other agent makes pipeline decisions.
+
+---
+
+## Quality passes — automatic and opt-in
+
+On top of the four core roles, the orchestrator runs extra passes that make the
+pipeline more robust when driven by weaker models. Each is independent and degrades
+gracefully.
+
+### Automatic (on by default)
+
+- **Spec self-consistency / contract review** — after the spec is drafted, a fresh,
+  *adversarial* reviewer checks it for internal contradictions (criteria vs. concrete
+  examples, especially numeric/length constraints) and for drift from the original
+  request, and corrects whichever side is wrong. It adds no new behavior. Run it on a
+  stronger model than the writer (`WORKFLOW_MODEL_SPEC_REVIEW=sonnet`) to catch blind
+  spots a weak writer shares with itself. Disable with `WORKFLOW_SPEC_REVIEW=off`.
+- **Confirm-RED** — the test creator runs inside a worktree at the pre-developer base
+  commit, so the new implementation is absent. The just-written tests are run there: a
+  real suite goes RED (fails). If they all PASS with no implementation, they are likely
+  toothless and a warning is printed. Advisory; disable with `WORKFLOW_CONFIRM_RED=off`.
+
+### Opt-in
+
+- **Intent interview** (`WORKFLOW_INTERVIEW=on`) — before the spec, an interviewer asks
+  one clarifying question at a time (each with its best guess) and ends with a restated
+  intent the human must explicitly confirm. Interactive only: when no input is available
+  (CI/unattended) it is skipped and the raw request goes to the spec writer. Budget:
+  `WORKFLOW_INTERVIEW_MAX_Q` (default 6). Multi-turn answers can be scripted by
+  repeating `--answer`.
+- **Planning** (`WORKFLOW_PLAN=on`) — after the spec is locked, a planner decomposes it
+  into ordered, vertically-sliced tasks saved to `specs/{slug}-plan.md` and injected
+  into the developer prompt as advisory guidance. The deterministic develop→test loop is
+  unchanged.
+- **Pre-merge review** (`WORKFLOW_REVIEW=on`, or `=block` to gate) — after tests pass and
+  before merge, a fresh adversarial reviewer hunts for what the tests did not catch
+  (spec drift, edge cases, security) over the branch diff. Advisory by default; `=block`
+  stops the merge on a reported `BLOCKER:` line.
+
+All extra phases honour per-phase model selection
+(`WORKFLOW_MODEL_SPEC_REVIEW`, `WORKFLOW_MODEL_INTERVIEW`, `WORKFLOW_MODEL_PLANNER`,
+`WORKFLOW_MODEL_REVIEWER`), falling back to `WORKFLOW_MODEL`.

@@ -9,10 +9,10 @@ looks like and you must not look at it.
 ## What you have access to
 
 - The spec file (`specs/[feature].md`) — the behavior you are testing
-- The component `.md` files (`core/CORE.md`, `gateway/GATEWAY.md`, etc.) — existing
+- The auto-discovered component `.md` files (any top-level `DIR/DIR.md`) — existing
   interfaces and contracts; enough to write concrete tests without seeing implementation
-- `tests/TESTING.md` — how to write tests for this codebase
-- `tests/conftest.py` — available fixtures
+- `TESTING.md` from the test path — how to write tests for this codebase
+- `conftest.py` from the test path — available fixtures
 - Existing tests — style reference only
 
 ## What you must not read
@@ -20,8 +20,14 @@ looks like and you must not look at it.
 - Any implementation file that was written or changed for this feature
 - The developer's commit diff
 
-The orchestrator controls what you receive. If you are given implementation files
-for the new feature, flag it — you should not have them.
+The orchestrator controls what you receive. By default you run inside a git worktree
+checked out at the pre-developer commit, so the new implementation files are not on
+disk at all. Do not use git (`git show`, `git log --all`, `git checkout`, other
+branches/commits) to reconstruct the hidden implementation — derive tests from the spec
+only. If you can somehow see implementation files for the new feature, flag it — you
+should not have them.
+
+You may commit your test files or leave them uncommitted; the orchestrator lifts both.
 
 ---
 
@@ -69,6 +75,19 @@ Before committing, ask yourself for each test:
 - Is the assertion specific enough that weakening it would let wrong behavior through?
 
 If the answer to any of these is no, the test is too weak.
+
+---
+
+## Common rationalizations — reject these
+
+| What you tell yourself | Why it's wrong |
+|---|---|
+| "I'll read the implementation to understand how it works" | You must derive tests from the spec alone. Tests written from the implementation test the implementation, not the behavior. |
+| "The spec success criterion is vague — I'll write a broad assertion" | A broad assertion lets wrong behavior through. If the criterion is untestable, flag it; don't paper over it with a weak test. |
+| "This edge case seems unlikely — I'll skip it" | The spec listed it. Write the test. |
+| "The fixture is broken but it's not my job to fix it" | Fixture infrastructure is your responsibility. A fixture that silently returns wrong data is your bug to fix. |
+| "I'll write the happy path first and come back to edge cases" | You won't. Write each criterion completely before moving to the next. |
+| "This test passes already — no need to include it" | If the spec requires the behavior, include the test. Pre-existing passing tests confirm the invariant still holds after future changes. |
 
 ---
 
